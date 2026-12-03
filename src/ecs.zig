@@ -545,14 +545,9 @@ pub const World = struct {
         return entity;
     }
 
-    pub fn getEntities(self: *const World, T: type) []const Entity {
-        const map = self.storeConst(T, .component) orelse return &.{};
-        return map.dense[0..map.len];
-    }
-
-    pub fn getComponents(self: *const World, T: type) []T {
-        const map = self.storeConst(T, .component) orelse return &.{};
-        return map.items(T)[0..map.len];
+    pub fn slice(self: *const World, T: type) struct { []const Entity, []T } {
+        const map = self.storeConst(T, .component) orelse return .{ &.{}, &.{} };
+        return .{ map.dense[0..map.len], map.items(T)[0..map.len] };
     }
 
     pub fn sort(s: *World, T: type, c: anytype, f: fn (@TypeOf(c), T, T) bool) void {
@@ -591,7 +586,7 @@ pub const World = struct {
     }
 
     pub fn queryNot(self: *const World, All: anytype, None: anytype) Query(All, None) {
-        return self.buildQuery(All, None, false);
+        return self.buildQuery(All, None, null);
     }
 
     // zig fmt: off
@@ -600,21 +595,22 @@ pub const World = struct {
     // zig fmt: on
         if (@typeInfo(By) == .optional)
             @compileError(@typeName(By) ++ " must not be optional");
-        return self.buildQuery(.{By} ++ All, None, true);
+        return self.buildQuery(.{By} ++ All, None, 0);
     }
 
     // zig fmt: off
     fn buildQuery(self: *const World, All: anytype, None: anytype,
-        comptime byFirst: bool) Query(All, None) {
+        first: ?usize) Query(All, None) {
     // zig fmt: on
         var rs: Query(All, None) = .{};
         var minCount: usize = std.math.maxInt(usize);
         inline for (All, 0.., &rs.sparse, &rs.values) |T, i, *s, *v| {
             if (self.storeConst(queryType(T, false), .component)) |map| {
                 s.*, v.* = .{ map.sparse.items, map.values };
-                const pick = if (byFirst) i == 0 else map.len < minCount;
+                const pick = if (first) |f| i == f else map.len < minCount;
                 if (@typeInfo(T) != .optional and pick) {
                     minCount = map.len;
+                    rs.first = i;
                     rs.dense = map.dense[0..map.len];
                 }
             } else if (@typeInfo(T) != .optional) return .{};
@@ -631,13 +627,14 @@ fn queryType(T: type, comptime pointer: bool) type {
     return if (!pointer) C else if (@typeInfo(T) == .optional) ?*C else *C;
 }
 
-pub fn Query(comptime All: anytype, comptime None: anytype) type {
-    const Pointers = blk: {
-        var types: [All.len]type, var required = .{ undefined, false };
+pub fn Query(All: anytype, None: anytype) type {
+    const Pointers, const oneRequired = blk: {
+        var types: [All.len]type = undefined;
+        var required: usize = 0;
         for (All, 0..) |T, i| types[i] = queryType(T, true);
-        for (&types) |T| required = required or @typeInfo(T) != .optional;
-        if (!required) @compileError("query needs one required component");
-        break :blk @Tuple(&types);
+        for (&types) |T| required += @intFromBool(@typeInfo(T) != .optional);
+        if (required == 0) @compileError("query needs one required component");
+        break :blk .{ @Tuple(&types), required == 1 };
     };
     for (None) |T| if (@typeInfo(T) == .optional)
         @compileError(@typeName(T) ++ " must not be optional");
@@ -647,6 +644,7 @@ pub fn Query(comptime All: anytype, comptime None: anytype) type {
         sparse: [All.len][]u16 = @splat(&.{}),
         values: [All.len][*]u8 = undefined,
         none: [None.len][]u16 = @splat(&.{}),
+        first: usize = 0,
         index: u16 = 0,
         reversed: bool = false,
 
@@ -666,18 +664,15 @@ pub fn Query(comptime All: anytype, comptime None: anytype) type {
                     if (hasEntity(sparse, entity)) continue :blk;
                 }
                 var row: Row = .{ .entity = entity, .values = undefined };
-                if (comptime All.len == 1) {
-                    const items: [*]All[0] = @ptrCast(@alignCast(self.values[0]));
-                    row.values[0] = &items[index];
-                    return row;
-                }
                 inline for (All, 0..) |T, i| {
                     const sparse = self.sparse[i];
-                    if (hasEntity(sparse, entity)) {
+                    const required = @typeInfo(T) != .optional;
+                    const direct = required and (oneRequired or i == self.first);
+                    if (direct or hasEntity(sparse, entity)) {
                         const items: [*]queryType(T, false) =
                             @ptrCast(@alignCast(self.values[i]));
-                        row.values[i] = &items[sparse[entity]];
-                    } else if (@typeInfo(T) == .optional) {
+                        row.values[i] = &items[if (direct) index else sparse[entity]];
+                    } else if (!required) {
                         row.values[i] = null;
                     } else continue :blk;
                 }

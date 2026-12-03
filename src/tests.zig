@@ -395,20 +395,24 @@ test "values clear and remove all components" {
     world.add(second, Position{ .x = 3 });
 
     const expectSlices = std.testing.expectEqualSlices;
-    try expectSlices(ecs.Entity, &.{}, world.getEntities(Enemy));
-    try expectSlices(ecs.Entity, &.{ first, second }, world.getEntities(Position));
-    try std.testing.expectEqual(2, world.getComponents(Position).len);
+    const enemies, _ = world.slice(Enemy);
+    var entities, var positions = world.slice(Position);
+    try expectSlices(ecs.Entity, &.{}, enemies);
+    try expectSlices(ecs.Entity, &.{ first, second }, entities);
+    try std.testing.expectEqual(2, positions.len);
 
     world.removeAll(first);
     try std.testing.expect(!world.has(first, Position));
     try std.testing.expect(!world.has(first, Velocity));
-    try expectSlices(ecs.Entity, &.{second}, world.getEntities(Position));
-    try std.testing.expectEqual(1, world.getComponents(Position).len);
-    try std.testing.expectEqual(3, world.getComponents(Position)[0].x);
+    entities, positions = world.slice(Position);
+    try expectSlices(ecs.Entity, &.{second}, entities);
+    try std.testing.expectEqual(1, positions.len);
+    try std.testing.expectEqual(3, positions[0].x);
 
     world.clear(Position);
-    try std.testing.expectEqual(0, world.getEntities(Position).len);
-    try std.testing.expectEqual(0, world.getComponents(Position).len);
+    entities, positions = world.slice(Position);
+    try std.testing.expectEqual(0, entities.len);
+    try std.testing.expectEqual(0, positions.len);
 }
 
 test "remove except keeps listed components and other world data" {
@@ -473,7 +477,8 @@ test "reset clears world" {
 
     world.reset();
 
-    try std.testing.expectEqual(0, world.getComponents(Position).len);
+    _, const positions = world.slice(Position);
+    try std.testing.expectEqual(0, positions.len);
     try std.testing.expectEqual(0, world.getEvent(SoundPlay).len);
     try std.testing.expect(world.getResourcePtr(Clock) == null);
 }
@@ -528,8 +533,10 @@ test "reset keeps all resources and drops others" {
     world.resetKeepResources();
     try std.testing.expectEqual(9, world.getResourcePtr(Clock).?.hour);
     try std.testing.expectEqual(12, world.getResourcePtr(Inventory).?.gold);
-    try std.testing.expectEqual(0, world.getComponents(Clock).len);
-    try std.testing.expectEqual(0, world.getComponents(Enemy).len);
+    _, const clocks = world.slice(Clock);
+    _, const enemies = world.slice(Enemy);
+    try std.testing.expectEqual(0, clocks.len);
+    try std.testing.expectEqual(0, enemies.len);
 }
 
 test "sort and query by component order" {
@@ -595,16 +602,18 @@ test "const world can modify stored values" {
     try std.testing.expectEqual(18, world.get(entity, Position).?.x);
     try std.testing.expectEqual(entity, world.getIdentity(Player).?);
     try std.testing.expect(world.getPtr(entity, Velocity) == null);
-    try std.testing.expectEqual(1, world.getEntities(Position).len);
-    try std.testing.expectEqual(entity, world.getEntities(Position)[0]);
-    try std.testing.expectEqual(1, world.getComponents(Position).len);
-    world.getComponents(Position)[0].x = 20;
+    var entities, var positions = world.slice(Position);
+    try std.testing.expectEqual(1, entities.len);
+    try std.testing.expectEqual(entity, entities[0]);
+    try std.testing.expectEqual(1, positions.len);
+    positions[0].x = 20;
     try std.testing.expectEqual(20, world.get(entity, Position).?.x);
     worldMut.remove(entity, Position);
     try std.testing.expectEqual(null, world.getPtr(entity, Position));
     try std.testing.expectEqual(null, world.get(entity, Position));
-    try std.testing.expectEqual(0, world.getEntities(Position).len);
-    try std.testing.expectEqual(0, world.getComponents(Position).len);
+    entities, positions = world.slice(Position);
+    try std.testing.expectEqual(0, entities.len);
+    try std.testing.expectEqual(0, positions.len);
     try std.testing.expectEqual(24, world.getResourcePtr(Position).?.x);
     try std.testing.expectEqual(36, world.getEvent(Position)[0].x);
     world.getEvent(Position)[0].x = 40;
@@ -644,7 +653,8 @@ test "save and load versioned world" {
 
     loaded.resetKeepResources();
     try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).?.hour);
-    try std.testing.expectEqual(0, loaded.getComponents(Position).len);
+    _, const positions = loaded.slice(Position);
+    try std.testing.expectEqual(0, positions.len);
     try std.testing.expectEqual(0, loaded.getEvent(SoundPlay).len);
 }
 
