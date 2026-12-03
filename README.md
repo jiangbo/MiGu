@@ -159,7 +159,7 @@ world.sort(Render, {}, lessThanRender);
 var query = world.queryBy(Render, .{ Position, Sprite }, .{Hidden});
 ```
 
-Use `reverse` for destructive passes.
+Use `reverse` for destructive passes. Only destroy or remove from the current entity.
 
 ```zig
 var query = world.query(.{ Dead }).reverse();

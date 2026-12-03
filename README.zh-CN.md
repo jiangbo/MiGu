@@ -154,7 +154,7 @@ world.sort(Render, {}, lessThanRender);
 var query = world.queryBy(Render, .{ Position, Sprite }, .{Hidden});
 ```
 
-反向遍历适合删除实体。
+反向遍历适合删除操作，只能删除当前实体或其组件。
 
 ```zig
 var query = world.query(.{ Dead }).reverse();
