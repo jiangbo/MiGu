@@ -133,8 +133,8 @@ const Store = struct {
 
         self.sparse.pointer_stability.assertUnlocked();
         if (entity >= self.sparse.items.len) try self.growSparse(gpa, entity + 1);
-        if (self.len >= self.valueCap) try self.growValue(gpa, T);
         if (self.len >= self.denseCap) try self.growDense(gpa);
+        if (self.len >= self.valueCap) try self.growValue(gpa, T);
 
         self.dense[self.len] = entity;
         self.items(T)[self.len] = v;
