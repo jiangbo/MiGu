@@ -627,14 +627,18 @@ fn queryType(T: type, comptime pointer: bool) type {
     return if (!pointer) C else if (@typeInfo(T) == .optional) ?*C else *C;
 }
 
+fn Pointers(Components: anytype) type {
+    var types: [Components.len]type = undefined;
+    for (Components, 0..) |T, i| types[i] = queryType(T, true);
+    return @Tuple(&types);
+}
+
 pub fn Query(All: anytype, None: anytype) type {
-    const Pointers, const oneRequired = blk: {
-        var types: [All.len]type = undefined;
+    const oneRequired = blk: {
         var required: usize = 0;
-        for (All, 0..) |T, i| types[i] = queryType(T, true);
-        for (&types) |T| required += @intFromBool(@typeInfo(T) != .optional);
+        for (All) |T| required += @intFromBool(@typeInfo(T) != .optional);
         if (required == 0) @compileError("query needs one required component");
-        break :blk .{ @Tuple(&types), required == 1 };
+        break :blk required == 1;
     };
     for (None) |T| if (@typeInfo(T) == .optional)
         @compileError(@typeName(T) ++ " must not be optional");
@@ -663,7 +667,7 @@ pub fn Query(All: anytype, None: anytype) type {
                 for (self.none) |sparse| {
                     if (hasEntity(sparse, entity)) continue :blk;
                 }
-                var row: Row = .{ .entity = entity, .values = undefined };
+                var row: Row = .{ .entity = entity, .ptrs = undefined };
                 inline for (All, 0..) |T, i| {
                     const sparse = self.sparse[i];
                     const required = @typeInfo(T) != .optional;
@@ -671,9 +675,9 @@ pub fn Query(All: anytype, None: anytype) type {
                     if (direct or hasEntity(sparse, entity)) {
                         const items: [*]queryType(T, false) =
                             @ptrCast(@alignCast(self.values[i]));
-                        row.values[i] = &items[if (direct) index else sparse[entity]];
+                        row.ptrs[i] = &items[if (direct) index else sparse[entity]];
                     } else if (!required) {
-                        row.values[i] = null;
+                        row.ptrs[i] = null;
                     } else continue :blk;
                 }
                 return row;
@@ -690,18 +694,30 @@ pub fn Query(All: anytype, None: anytype) type {
 
         pub const Row = struct {
             entity: Entity,
-            values: Pointers,
+            ptrs: Pointers(All),
 
             pub fn get(self: @This(), T: type) T {
                 if (@typeInfo(T) != .optional) return self.getPtr(T).*;
                 return if (self.getPtr(T)) |value| value.* else null;
             }
 
+            pub fn gets(self: @This(), Types: anytype) @Tuple(&Types) {
+                var result: @Tuple(&Types) = undefined;
+                inline for (Types, 0..) |T, i| result[i] = self.get(T);
+                return result;
+            }
+
             pub fn getPtr(self: @This(), T: type) queryType(T, true) {
                 const i = blk: inline for (All, 0..) |Comp, i| {
                     if (Comp == T) break :blk i;
                 } else @compileError(@typeName(T) ++ " is not in query type");
-                return self.values[i];
+                return self.ptrs[i];
+            }
+
+            pub fn getPtrs(self: @This(), Types: anytype) Pointers(Types) {
+                var result: Pointers(Types) = undefined;
+                inline for (Types, 0..) |T, i| result[i] = self.getPtr(T);
+                return result;
             }
         };
     };
