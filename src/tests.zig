@@ -263,7 +263,7 @@ test "query not excludes component" {
     try std.testing.expectEqual(null, query.next());
 }
 
-test "query add permits unrelated component" {
+test "row add permits unrelated component" {
     var world = ecs.World.init(std.testing.allocator);
     defer world.deinit();
 
@@ -273,7 +273,7 @@ test "query add permits unrelated component" {
 
     var query = world.query(.{ Position, Velocity });
     const found = query.next().?;
-    query.add(&world, found.entity, Idle{});
+    found.add(&world, Idle{});
 
     try std.testing.expect(world.has(found.entity, Idle));
 }
@@ -477,8 +477,7 @@ test "reset clears world" {
 
     world.reset();
 
-    _, const positions = world.slice(Position);
-    try std.testing.expectEqual(0, positions.len);
+    try std.testing.expectEqual(0, world.count(Position));
     try std.testing.expectEqual(0, world.getEvent(SoundPlay).len);
     try std.testing.expect(world.getResourcePtr(Clock) == null);
 }
@@ -533,10 +532,8 @@ test "reset keeps all resources and drops others" {
     world.resetKeepResources();
     try std.testing.expectEqual(9, world.getResourcePtr(Clock).?.hour);
     try std.testing.expectEqual(12, world.getResourcePtr(Inventory).?.gold);
-    _, const clocks = world.slice(Clock);
-    _, const enemies = world.slice(Enemy);
-    try std.testing.expectEqual(0, clocks.len);
-    try std.testing.expectEqual(0, enemies.len);
+    try std.testing.expectEqual(0, world.count(Clock));
+    try std.testing.expectEqual(0, world.count(Enemy));
 }
 
 test "sort and query by component order" {
@@ -653,8 +650,7 @@ test "save and load versioned world" {
 
     loaded.resetKeepResources();
     try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).?.hour);
-    _, const positions = loaded.slice(Position);
-    try std.testing.expectEqual(0, positions.len);
+    try std.testing.expectEqual(0, loaded.count(Position));
     try std.testing.expectEqual(0, loaded.getEvent(SoundPlay).len);
 }
 

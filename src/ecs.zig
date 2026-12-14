@@ -423,8 +423,31 @@ pub const World = struct {
     }
 
     pub fn destroyEntities(self: *World, T: type) void {
-        var toDestroy = self.query(.{T}).reverse();
-        while (toDestroy.next()) |row| self.destroyEntity(row.entity);
+        const target = self.store(T, .component) orelse return;
+        if (target.len == 0) return;
+
+        const sparse = target.sparse.items;
+        const entities = target.dense[0..target.len];
+        var stores = self.map.valueIterator();
+        while (stores.next()) |map| {
+            if (map.kind != .component) continue;
+            if (hasEntity(sparse, map.identity)) map.identity = invalid;
+            if (map == target) continue;
+
+            if (map.len < entities.len) {
+                var it = std.mem.reverseIterator(map.dense[0..map.len]);
+                while (it.next()) |entity| {
+                    if (hasEntity(sparse, entity)) map.remove(entity, null);
+                }
+            } else {
+                var it = std.mem.reverseIterator(entities);
+                while (it.next()) |entity| map.remove(entity, null);
+            }
+        }
+
+        var it = std.mem.reverseIterator(entities);
+        while (it.next()) |entity| self.entities.destroy(entity);
+        target.clear();
     }
 
     pub fn setIdentity(self: *World, entity: u16, T: type) void {
@@ -543,6 +566,11 @@ pub const World = struct {
         const entity = self.createEntity();
         self.addMany(entity, bundle);
         return entity;
+    }
+
+    pub fn count(self: *const World, T: type) usize {
+        const map = self.storeConst(T, .component) orelse return 0;
+        return map.len;
     }
 
     pub fn slice(self: *const World, T: type) struct { []const Entity, []T } {
@@ -685,16 +713,25 @@ pub fn Query(All: anytype, None: anytype) type {
         }
 
         pub fn add(_: *@This(), world: *World, e: u16, v: anytype) void {
+            addChecked(world, e, v);
+        }
+
+        fn addChecked(world: *World, entity: u16, value: anytype) void {
+            const T = @TypeOf(value);
             const inQuery = inline for (All ++ None) |C| {
-                if (queryType(C, false) == @TypeOf(v)) break true;
+                if (queryType(C, false) == T) break true;
             } else false;
-            if (inQuery) std.debug.assert(world.has(e, @TypeOf(v)));
-            world.add(e, v);
+            if (inQuery) std.debug.assert(world.has(entity, T));
+            world.add(entity, value);
         }
 
         pub const Row = struct {
             entity: Entity,
             ptrs: Pointers(All),
+
+            pub fn add(self: @This(), world: *World, v: anytype) void {
+                addChecked(world, self.entity, v);
+            }
 
             pub fn get(self: @This(), T: type) T {
                 if (@typeInfo(T) != .optional) return self.getPtr(T).*;

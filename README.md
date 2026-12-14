@@ -168,14 +168,16 @@ while (query.next()) |row| {
 }
 ```
 
-During iteration, use `query.add` only for components outside the query.
+Use `row.add(world, value)` for the current entity or
+`query.add(world, entity, value)` for any entity. During iteration, both
+allow adding components outside the query and overwriting existing components.
 
 ```zig
 fn markIdle(world: *ecs.World) void {
     var query = world.query(.{ Position, Velocity });
     while (query.next()) |row| {
         if (row.get(Velocity).x == 0) {
-            query.add(world, row.entity, Idle{});
+            row.add(world, Idle{});
         }
     }
 }

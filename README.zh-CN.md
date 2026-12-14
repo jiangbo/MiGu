@@ -163,14 +163,15 @@ while (query.next()) |row| {
 }
 ```
 
-遍历时，只用 `query.add` 添加查询条件之外的组件。
+用 `row.add(world, value)` 给当前实体添加组件，用 `query.add(world, entity, value)`
+给指定实体添加组件。遍历期间，两者都可以新增查询条件之外的组件，也可以覆盖已有组件。
 
 ```zig
 fn markIdle(world: *ecs.World) void {
     var query = world.query(.{ Position, Velocity });
     while (query.next()) |row| {
         if (row.get(Velocity).x == 0) {
-            query.add(world, row.entity, Idle{});
+            row.add(world, Idle{});
         }
     }
 }
