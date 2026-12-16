@@ -105,7 +105,6 @@ const Store = struct {
         return .{
             .kind = kind,
             .values = @ptrFromInt(@alignOf(T)),
-            .valueCap = if (@sizeOf(T) == 0) invalid else 0,
             .alignment = .of(T),
             .valueSize = @sizeOf(T),
         };
@@ -114,7 +113,7 @@ const Store = struct {
     fn deinit(self: *Store, gpa: Allocator) void {
         self.sparse.deinit(gpa);
         if (self.denseCap != 0) gpa.free(self.dense[0..self.denseCap]);
-        if (self.valueCap == 0 or self.valueSize == 0) return;
+        if (self.valueCap == 0) return;
 
         const size = @as(usize, self.valueCap) * self.valueSize;
         gpa.rawFree(self.values[0..size], self.alignment, @returnAddress());
@@ -134,7 +133,7 @@ const Store = struct {
         self.sparse.pointer_stability.assertUnlocked();
         if (entity >= self.sparse.items.len) try self.growSparse(gpa, entity + 1);
         if (self.len >= self.denseCap) try self.growDense(gpa);
-        if (self.len >= self.valueCap) try self.growValue(gpa, T);
+        try self.ensureValueCapacity(gpa, T);
 
         self.dense[self.len] = entity;
         self.items(T)[self.len] = v;
@@ -145,7 +144,7 @@ const Store = struct {
     fn appendValue(self: *Store, gpa: Allocator, v: anytype) Oom!void {
         const T = @TypeOf(v);
         self.sparse.pointer_stability.assertUnlocked();
-        if (self.len >= self.valueCap) try self.growValue(gpa, T);
+        try self.ensureValueCapacity(gpa, T);
         self.items(T)[self.len] = v;
         self.len += 1;
     }
@@ -159,8 +158,8 @@ const Store = struct {
         self.sparse.appendNTimesAssumeCapacity(invalid, count - len);
     }
 
-    fn growValue(self: *Store, gpa: Allocator, T: type) Oom!void {
-        if (@sizeOf(T) == 0) return;
+    fn ensureValueCapacity(self: *Store, gpa: Allocator, T: type) Oom!void {
+        if (@sizeOf(T) == 0 or self.len < self.valueCap) return;
         const grow = std.ArrayList(T).growCapacity(self.valueCap + 1);
         const cap = if (self.kind == .resource) 1 else @min(grow, invalid);
         const values = try gpa.realloc(self.items(T)[0..self.valueCap], cap);
@@ -185,8 +184,9 @@ const Store = struct {
         sparse[entity] = invalid;
 
         self.len -= 1;
-        const moved = self.dense[self.len];
         if (self.len == index) return;
+
+        const moved = self.dense[self.len];
         sparse[moved] = index;
         self.dense[index] = moved;
 
@@ -250,11 +250,9 @@ pub fn save(world: *const World, writer: *std.Io.Writer) !void {
         try writer.writeInt(u16, store.identity, .little);
         try writer.writeInt(u16, store.valueSize, .little);
         try writer.writeInt(u8, @backingInt(store.alignment), .little);
-        const count: u16 = if (store.denseCap == 0) 0 else store.len;
-        try writer.writeInt(u16, count, .little);
+        const count = if (store.kind == .component) store.len else 0;
         try writer.writeAll(std.mem.sliceAsBytes(store.dense[0..count]));
         const size = @as(u32, store.len) * store.valueSize;
-        try writer.writeInt(u32, size, .little);
         try writer.writeAll(store.values[0..size]);
     }
 }
@@ -268,17 +266,21 @@ pub fn load(gpa: Allocator, reader: *std.Io.Reader) !World {
 
     const entities = &world.entities;
     const entityCount = try reader.takeInt(u16, .little);
-    try entities.versions.ensureTotalCapacityPrecise(gpa, entityCount);
-    try entities.versions.resize(gpa, entityCount);
-    try reader.readSliceAll(std.mem.sliceAsBytes(entities.versions.items));
-    try entities.deleted.ensureTotalCapacityPrecise(gpa, entityCount);
-    try entities.deleted.resize(gpa, try reader.takeInt(u16, .little));
-    try reader.readSliceAll(std.mem.sliceAsBytes(entities.deleted.items));
+    entities.versions = try .initCapacity(gpa, entityCount);
+    const versions = entities.versions.addManyAsSliceAssumeCapacity(entityCount);
+    try reader.readSliceAll(std.mem.sliceAsBytes(versions));
 
-    for (0..try reader.takeInt(u32, .little)) |_| {
+    const deletedCount = try reader.takeInt(u16, .little);
+    entities.deleted = try .initCapacity(gpa, entityCount);
+    const deleted = entities.deleted.addManyAsSliceAssumeCapacity(deletedCount);
+    try reader.readSliceAll(std.mem.sliceAsBytes(deleted));
+
+    const storeCount = try reader.takeInt(u32, .little);
+    try world.map.ensureTotalCapacity(gpa, storeCount);
+    for (0..storeCount) |_| {
         const id = try reader.takeInt(TypeId, .little);
         const kind = try reader.takeEnum(Kind, .little);
-        const store = (try world.map.getOrPut(gpa, id)).value_ptr;
+        const store = world.map.getOrPutAssumeCapacity(id).value_ptr;
         store.* = .{ .kind = kind };
         store.len = try reader.takeInt(u16, .little);
         store.identity = try reader.takeInt(u16, .little);
@@ -287,18 +289,16 @@ pub fn load(gpa: Allocator, reader: *std.Io.Reader) !World {
         store.alignment = @fromBackingInt(@intCast(alignment));
         store.values = @ptrFromInt(store.alignment.toByteUnits());
 
-        const dense = try gpa.alloc(u16, try reader.takeInt(u16, .little));
-        store.dense, store.denseCap = .{ dense.ptr, @intCast(dense.len) };
-        try reader.readSliceAll(std.mem.sliceAsBytes(dense));
-        if (dense.len != 0) {
+        if (kind == .component and store.len != 0) {
+            const dense = try gpa.alloc(u16, store.len);
+            store.dense, store.denseCap = .{ dense.ptr, store.len };
+            try reader.readSliceAll(std.mem.sliceAsBytes(dense));
             const count = @as(usize, std.mem.max(u16, dense)) + 1;
             try store.growSparse(gpa, count);
             for (dense, 0..) |e, i| store.sparse.items[e] = @intCast(i);
         }
 
-        const size = try reader.takeInt(u32, .little);
-        std.debug.assert(size == @as(u32, store.len) * store.valueSize);
-        if (store.valueSize == 0) store.valueCap = invalid;
+        const size = @as(u32, store.len) * store.valueSize;
         if (size == 0) continue;
         store.values = gpa.rawAlloc(size, store.alignment, //
             @returnAddress()) orelse return error.OutOfMemory;
@@ -347,19 +347,22 @@ pub const World = struct {
     }
 
     pub fn reset(self: *World) void {
-        self.deinit();
-        self.* = .init(self.allocator);
+        self.resetInternal(false);
     }
 
     pub fn resetKeepResources(self: *World) void {
-        var iterator = self.map.iterator();
-        while (iterator.next()) |entry| {
-            if (entry.value_ptr.kind == .resource) continue;
-            entry.value_ptr.deinit(self.allocator);
-            self.map.removeByPtr(entry.key_ptr);
+        self.resetInternal(true);
+    }
+
+    fn resetInternal(self: *World, comptime keepResources: bool) void {
+        var iterator = self.map.valueIterator();
+        while (iterator.next()) |map| {
+            if (keepResources and map.kind == .resource) continue;
+            map.clear();
+            map.identity = invalid;
         }
-        self.entities.deinit(self.allocator);
-        self.entities = .{};
+        self.entities.versions.clearRetainingCapacity();
+        self.entities.deleted.clearRetainingCapacity();
     }
 
     pub fn tryCreateEntity(self: *World) EntityError!u16 {
@@ -614,7 +617,7 @@ pub const World = struct {
     }
 
     pub fn queryNot(self: *const World, All: anytype, None: anytype) Query(All, None) {
-        return self.buildQuery(All, None, null);
+        return self.buildQuery(All, None, false);
     }
 
     // zig fmt: off
@@ -623,25 +626,27 @@ pub const World = struct {
     // zig fmt: on
         if (@typeInfo(By) == .optional)
             @compileError(@typeName(By) ++ " must not be optional");
-        return self.buildQuery(.{By} ++ All, None, 0);
+        return self.buildQuery(.{By} ++ All, None, true);
     }
 
     // zig fmt: off
     fn buildQuery(self: *const World, All: anytype, None: anytype,
-        first: ?usize) Query(All, None) {
+        comptime byFirst: bool) Query(All, None) {
     // zig fmt: on
         var rs: Query(All, None) = .{};
         var minCount: usize = std.math.maxInt(usize);
         inline for (All, 0.., &rs.sparse, &rs.values) |T, i, *s, *v| {
+            const required = @typeInfo(T) != .optional;
             if (self.storeConst(queryType(T, false), .component)) |map| {
+                if (required and map.len == 0) return .{};
                 s.*, v.* = .{ map.sparse.items, map.values };
-                const pick = if (first) |f| i == f else map.len < minCount;
-                if (@typeInfo(T) != .optional and pick) {
+                const pick = if (byFirst) i == 0 else map.len < minCount;
+                if (required and pick) {
                     minCount = map.len;
                     rs.first = i;
                     rs.dense = map.dense[0..map.len];
                 }
-            } else if (@typeInfo(T) != .optional) return .{};
+            } else if (required) return .{};
         }
         inline for (None, &rs.none) |T, *none| {
             if (self.storeConst(T, .component)) |s| none.* = s.sparse.items;
@@ -651,8 +656,10 @@ pub const World = struct {
 };
 
 fn queryType(T: type, comptime pointer: bool) type {
-    const C = if (@typeInfo(T) == .optional) @typeInfo(T).optional.child else T;
-    return if (!pointer) C else if (@typeInfo(T) == .optional) ?*C else *C;
+    return switch (@typeInfo(T)) {
+        .optional => |o| if (pointer) ?*o.child else o.child,
+        else => if (pointer) *T else T,
+    };
 }
 
 fn Pointers(Components: anytype) type {
@@ -672,10 +679,10 @@ pub fn Query(All: anytype, None: anytype) type {
         @compileError(@typeName(T) ++ " must not be optional");
 
     return struct {
-        dense: []u16 = &.{},
-        sparse: [All.len][]u16 = @splat(&.{}),
+        dense: []const Entity = &.{},
+        sparse: [All.len][]const u16 = @splat(&.{}),
         values: [All.len][*]u8 = undefined,
-        none: [None.len][]u16 = @splat(&.{}),
+        none: [None.len][]const u16 = @splat(&.{}),
         first: usize = 0,
         index: u16 = 0,
         reversed: bool = false,
