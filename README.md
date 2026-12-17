@@ -283,6 +283,31 @@ for (world.getEvent(SoundPlay)) |event| {
 world.clearEvent(SoundPlay);
 ```
 
+## Strings
+
+```zig
+const Name = ecs.String(.name);
+const Title = ecs.String(.title);
+
+world.add(entity, world.string(Name, "Lin"));
+world.add(entity, world.string(Title, "Farmer"));
+
+var query = world.query(.{ Name, Title });
+while (query.next()) |row| {
+    const name = row.get(Name).string(&world);
+    const title = row.get(Title).string(&world);
+    std.debug.print("{s} ({s})\n", .{ name, title });
+}
+```
+
+Each tag defines a distinct component type. Each world stores identical text only once.
+
+Input must contain no zero bytes. Inserting new text can invalidate slices
+returned by `id.string(&world)`. Keep the ID for later use in its world or snapshot.
+Destroying an entity leaves strings intact. `resetKeepResources` preserves
+the table. `clearStrings()` and `reset()` clear the table, invalidating all
+previous string IDs and slices in this world.
+
 ## World Snapshot
 
 `ecs.save` writes a world snapshot, including queued events.
@@ -337,9 +362,8 @@ Lock the component, event, or resource store while using its pointers or slices.
 - Discard old handles after resetting the world, as version data is cleared.
 - Each event type holds up to 65535 events.
 - Component, event, and resource types must not be optional (`?T`).
-- `createEntity`, `add`, `addEvent`, and `addResource` panic on allocation failure.
-- Use `tryCreateEntity`, `tryAdd`, `tryAddEvent`, and `tryAddResource` when you
-  need errors.
+- When both `xxx` and `tryXxx` are available, `xxx` panics on failure.
+  Use `tryXxx` to handle errors.
 - Component pointers may be invalidated by storage growth, removal, or sorting.
 - Sorting uses insertion sort, suited to mostly sorted data processed each frame.
 - A type alias is not a new component type.

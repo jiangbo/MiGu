@@ -274,6 +274,28 @@ for (world.getEvent(SoundPlay)) |event| {
 world.clearEvent(SoundPlay);
 ```
 
+## 字符串
+
+```zig
+const Name = ecs.String(.name);
+const Title = ecs.String(.title);
+
+world.add(entity, world.string(Name, "Lin"));
+world.add(entity, world.string(Title, "Farmer"));
+
+var query = world.query(.{ Name, Title });
+while (query.next()) |row| {
+    const name = row.get(Name).string(&world);
+    const title = row.get(Title).string(&world);
+    std.debug.print("{s} ({s})\n", .{ name, title });
+}
+```
+
+不同标签生成不同的组件类型。同一世界中的相同文本只存一份，输入不能包含零字节。
+插入新文本可能使 `id.string(&world)` 返回的切片失效，长期保存请使用字符串 ID。
+ID 只在所属世界及其快照中有效。 删除实体和调用 `resetKeepResources()` 都会保留字符串。
+`clearStrings()` 和 `reset()` 会清空字符串表，所有旧字符串 ID 和切片随之失效。
+
 ## 世界快照
 
 `ecs.save` 保存世界快照，包含待处理事件。`ecs.load` 将快照恢复到新的 `World`。
@@ -326,9 +348,7 @@ pub const migu_options: ecs.Options = .{ .debug_id = 7 };
 - 重置世界后，弃用旧 Handle，版本数据被清空。
 - 每种事件最多保存 65535 条。
 - 组件、事件和资源的类型不能是可选类型（`?T`）。
-- `createEntity`、`add`、`addEvent`、`addResource` 遇到分配失败会 panic。
-- 需要处理错误时，使用 `tryCreateEntity`、`tryAdd`、
-  `tryAddEvent`、`tryAddResource`。
+- 成对提供的接口中，`xxx` 失败时会 panic。需要处理错误时，使用 `tryXxx`。
 - 组件指针可能因扩容、删除或排序失效。
 - 排序使用插入排序，适合每帧处理大体有序的数据。
 - 类型别名不会产生新的组件类型。

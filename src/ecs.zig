@@ -230,10 +230,31 @@ pub const Options = struct { debug_id: ?TypeId = null };
 const hasDecl = @hasDecl(root, "migu_options");
 pub const options: Options = if (hasDecl) root.migu_options else .{};
 
+pub fn String(comptime tag: anytype) type {
+    return enum(u64) {
+        _,
+        const stringTag = tag;
+
+        pub fn string(self: @This(), world: *const World) [:0]const u8 {
+            const offset: u32 = @truncate(@backingInt(self));
+            const len: u32 = @intCast(@backingInt(self) >> 32);
+            return world.stringBytes.items[offset..][0..len :0];
+        }
+    };
+}
+
+const StringContext = std.hash_map.StringIndexContext;
+const percentage = std.hash_map.default_max_load_percentage;
+const StringIndex = std.HashMapUnmanaged(u32, void, StringContext, percentage);
+
 const saveVersion: u32 = 1;
 
 pub fn save(world: *const World, writer: *std.Io.Writer) !void {
     try writer.writeInt(u32, saveVersion, .little);
+    const bytes = world.stringBytes.items;
+    try writer.writeInt(u32, @intCast(bytes.len), .little);
+    try writer.writeAll(bytes);
+
     const entities = &world.entities;
     try writer.writeInt(u16, @intCast(entities.versions.items.len), .little);
     try writer.writeAll(std.mem.sliceAsBytes(entities.versions.items));
@@ -263,6 +284,18 @@ pub fn load(gpa: Allocator, reader: *std.Io.Reader) !World {
 
     var world = World.init(gpa);
     errdefer world.deinit();
+
+    const byteCount = try reader.takeInt(u32, .little);
+    const bytes = try world.stringBytes.addManyAsSlice(gpa, byteCount);
+    try reader.readSliceAll(bytes);
+    const context = StringContext{ .bytes = &world.stringBytes };
+    var offset: u32 = 0;
+    for (bytes, 0..) |byte, i| {
+        if (byte != 0) continue;
+        try world.stringIndex.putNoClobberContext(gpa, offset, {}, context);
+        offset = @intCast(i + 1);
+    }
+    if (offset != byteCount) return error.InvalidData;
 
     const entities = &world.entities;
     const entityCount = try reader.takeInt(u16, .little);
@@ -313,6 +346,31 @@ pub const World = struct {
     allocator: Allocator,
     entities: Entities = .{},
     map: std.AutoHashMapUnmanaged(TypeId, Store) = .empty,
+    stringBytes: std.ArrayList(u8) = .empty,
+    stringIndex: StringIndex = .empty,
+
+    pub fn tryString(self: *World, T: type, text: []const u8) Oom!T {
+        comptime _ = T.stringTag;
+        const gpa = self.allocator;
+        const bytes, const index = .{ &self.stringBytes, &self.stringIndex };
+        const adapter = std.hash_map.StringIndexAdapter{ .bytes = bytes };
+        const ctx = StringContext{ .bytes = bytes };
+        const entry = try index.getOrPutContextAdapted(gpa, text, adapter, ctx);
+        if (!entry.found_existing) {
+            errdefer index.removeByPtr(entry.key_ptr);
+            const remaining = std.math.maxInt(u32) - bytes.items.len;
+            if (text.len >= remaining) return error.OutOfMemory;
+            try bytes.ensureUnusedCapacity(gpa, text.len + 1);
+            entry.key_ptr.* = @intCast(bytes.items.len);
+            bytes.appendSliceAssumeCapacity(text);
+            bytes.appendAssumeCapacity(0);
+        }
+        return @fromBackingInt((@as(u64, text.len) << 32) | entry.key_ptr.*);
+    }
+
+    pub fn string(self: *World, T: type, text: []const u8) T {
+        return self.tryString(T, text) catch @panic("oom");
+    }
 
     pub fn stats(self: *const World) Stats {
         return .{
@@ -340,6 +398,8 @@ pub const World = struct {
     }
 
     pub fn deinit(self: *World) void {
+        self.stringIndex.deinit(self.allocator);
+        self.stringBytes.deinit(self.allocator);
         self.entities.deinit(self.allocator);
         var iterator = self.map.valueIterator();
         while (iterator.next()) |map| map.deinit(self.allocator);
@@ -348,6 +408,12 @@ pub const World = struct {
 
     pub fn reset(self: *World) void {
         self.resetInternal(false);
+        self.clearStrings();
+    }
+
+    pub fn clearStrings(self: *World) void {
+        self.stringIndex.clearRetainingCapacity();
+        self.stringBytes.clearRetainingCapacity();
     }
 
     pub fn resetKeepResources(self: *World) void {

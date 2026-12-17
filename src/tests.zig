@@ -621,6 +621,32 @@ test "const world can modify stored values" {
     try std.testing.expectEqual(null, world.getResourcePtr(Position));
 }
 
+test "string components retain their types and share text after loading" {
+    const Name = ecs.String(.name);
+    const Title = ecs.String(.title);
+    var world = ecs.World.init(std.testing.allocator);
+    defer world.deinit();
+
+    const entity = world.createEntity();
+    world.add(entity, world.string(Name, "Lin"));
+    world.add(entity, world.string(Title, "Farmer"));
+
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try ecs.save(&world, &output.writer);
+    var reader = std.Io.Reader.fixed(output.writer.buffered());
+    var loaded = try ecs.load(std.testing.allocator, &reader);
+    defer loaded.deinit();
+
+    var query = loaded.query(.{ Name, Title });
+    const row = query.next().?;
+    const name, const title = row.gets(.{ Name, Title });
+    try std.testing.expectEqualStrings("Lin", name.string(&loaded));
+    try std.testing.expectEqualStrings("Farmer", title.string(&loaded));
+    const alias = try loaded.tryString(Name, "Farmer");
+    try std.testing.expect(alias.string(&loaded).ptr == title.string(&loaded).ptr);
+}
+
 test "save and load versioned world" {
     var world = ecs.World.init(std.testing.allocator);
     defer world.deinit();
