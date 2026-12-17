@@ -358,11 +358,17 @@ pub const World = struct {
         const entry = try index.getOrPutContextAdapted(gpa, text, adapter, ctx);
         if (!entry.found_existing) {
             errdefer index.removeByPtr(entry.key_ptr);
-            const remaining = std.math.maxInt(u32) - bytes.items.len;
+            const pos = bytes.items.len;
+            const remaining = std.math.maxInt(u32) - pos;
             if (text.len >= remaining) return error.OutOfMemory;
+
+            const start = @intFromPtr(bytes.items.ptr);
+            const offset = @intFromPtr(text.ptr) -% start;
+            const inside = offset < pos;
             try bytes.ensureUnusedCapacity(gpa, text.len + 1);
-            entry.key_ptr.* = @intCast(bytes.items.len);
-            bytes.appendSliceAssumeCapacity(text);
+            const source = if (inside) bytes.items[offset..] else text;
+            entry.key_ptr.* = @intCast(pos);
+            bytes.appendSliceAssumeCapacity(source[0..text.len]);
             bytes.appendAssumeCapacity(0);
         }
         return @fromBackingInt((@as(u64, text.len) << 32) | entry.key_ptr.*);
