@@ -230,7 +230,7 @@ pub const Options = struct { debug_id: ?TypeId = null };
 const hasDecl = @hasDecl(root, "migu_options");
 pub const options: Options = if (hasDecl) root.migu_options else .{};
 
-pub fn String(comptime tag: anytype) type {
+pub fn StringId(comptime tag: anytype) type {
     return enum(u64) {
         _,
         const stringTag = tag;
@@ -349,7 +349,7 @@ pub const World = struct {
     stringBytes: std.ArrayList(u8) = .empty,
     stringIndex: StringIndex = .empty,
 
-    pub fn tryString(self: *World, T: type, text: []const u8) Oom!T {
+    pub fn tryStringId(self: *World, T: type, text: []const u8) Oom!T {
         comptime _ = T.stringTag;
         const gpa = self.allocator;
         const bytes, const index = .{ &self.stringBytes, &self.stringIndex };
@@ -368,8 +368,8 @@ pub const World = struct {
         return @fromBackingInt((@as(u64, text.len) << 32) | entry.key_ptr.*);
     }
 
-    pub fn string(self: *World, T: type, text: []const u8) T {
-        return self.tryString(T, text) catch @panic("oom");
+    pub fn stringId(self: *World, T: type, text: []const u8) T {
+        return self.tryStringId(T, text) catch @panic("oom");
     }
 
     pub fn stats(self: *const World) Stats {

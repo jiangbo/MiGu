@@ -283,14 +283,14 @@ for (world.getEvent(SoundPlay)) |event| {
 world.clearEvent(SoundPlay);
 ```
 
-## Strings
+## String
 
 ```zig
-const Name = ecs.String(.name);
-const Title = ecs.String(.title);
+const Name = ecs.StringId(.name);
+const Title = ecs.StringId(.title);
 
-world.add(entity, world.string(Name, "Lin"));
-world.add(entity, world.string(Title, "Farmer"));
+world.add(entity, world.stringId(Name, "Lin"));
+world.add(entity, world.stringId(Title, "Farmer"));
 
 var query = world.query(.{ Name, Title });
 while (query.next()) |row| {
