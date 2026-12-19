@@ -58,9 +58,10 @@ pub fn main(init: std.process.Init) void {
     var world = ecs.World.init(init.gpa);
     defer world.deinit();
 
-    const entity = world.createEntity();
-    world.add(entity, Position{ .x = 10, .y = 20 });
-    world.add(entity, Velocity{ .x = 5, .y = -2 });
+    const entity = world.spawn(.{
+        Position{ .x = 10, .y = 20 },
+        Velocity{ .x = 5, .y = -2 },
+    });
 
     move(&world, 2);
 
@@ -76,7 +77,13 @@ const Position = struct { x: f32, y: f32 };
 const Player = struct {};
 ```
 
-添加组件：
+用 `spawn` 创建实体并添加组件，返回新实体的编号。
+
+```zig
+const entity = world.spawn(.{ Position{ .x = 1, .y = 2 }, Player{} });
+```
+
+用 `add` 或 `addMany` 给已有实体添加组件。
 
 ```zig
 world.add(entity, Position{ .x = 1, .y = 2 });
@@ -97,7 +104,15 @@ const velocity_ptr = world.getPtr(entity, ?Velocity);
 与 `HashMap.getPtr` 类似，MiGu 采用浅层 const：`*const World` 仍可返回
 指向组件、资源和事件的可变指针或切片，`Query` 也遵循这一规则。
 
-删除组件：
+用 `take` 取出并移除组件。组件不存在时返回 `null`。
+
+```zig
+if (world.take(entity, Position)) |last| {
+    std.debug.print("({d}, {d})\n", .{ last.x, last.y });
+}
+```
+
+无需取回组件值时，使用 `remove` 或 `removeMany`。
 
 ```zig
 world.remove(entity, Player);
@@ -244,8 +259,8 @@ if (world.entities.get(handle)) |alive| {
 资源是属于 `World` 的单个值，不需要实体。同一个类型的资源和组件
 分别存储，重复添加资源会替换原值。
 
-`getResourcePtr(T)` 要求资源存在，返回 `*T`。
-`getResourcePtr(?T)` 返回 `?*T`，资源缺失时返回 `null`。
+`getResource(T)` 要求资源存在，返回 `*T`。
+`getResource(?T)` 返回 `?*T`，资源缺失时返回 `null`。
 
 ```zig
 const Clock = struct { hour: u8 = 6 };
@@ -257,10 +272,10 @@ defer world.deinit();
 world.addResource(Clock{});
 world.addResource(Inventory{});
 
-const clock = world.getResourcePtr(Clock);
+const clock = world.getResource(Clock);
 clock.hour += 1;
 world.removeResource(Inventory);
-std.debug.assert(world.getResourcePtr(?Inventory) == null);
+std.debug.assert(world.getResource(?Inventory) == null);
 ```
 
 重置世界时，`resetKeepResources` 保留全部资源，清除组件、事件和实体。
@@ -283,6 +298,16 @@ for (world.getEvent(SoundPlay)) |event| {
 }
 
 world.clearEvent(SoundPlay);
+```
+
+调用时最多有一条待处理事件的场景可用 `takeEvent(T)`。
+队列为空时返回 `null`，有一条时取出并清空队列。多条事件会触发安全构建的断言。
+
+```zig
+const OpenShop = struct { id: u8 };
+if (world.takeEvent(OpenShop)) |request| {
+    openShop(request.id);
+}
 ```
 
 ## 字符串

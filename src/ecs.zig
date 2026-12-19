@@ -491,6 +491,7 @@ pub const World = struct {
 
         var iterator = self.map.valueIterator();
         while (iterator.next()) |map| {
+            if (map.kind != .component) continue;
             map.remove(entity, null);
             if (map.current == entity) map.current = invalid;
         }
@@ -563,6 +564,16 @@ pub const World = struct {
         return map.items(T)[0..map.len];
     }
 
+    pub fn takeEvent(self: *World, T: type) ?T {
+        const map = self.store(T, .event) orelse return null;
+        if (map.len == 0) return null;
+        std.debug.assert(map.len == 1);
+
+        const value = map.items(T)[0];
+        map.clear();
+        return value;
+    }
+
     pub fn clearEvent(self: *World, T: type) void {
         if (self.store(T, .event)) |map| map.clear();
     }
@@ -576,7 +587,7 @@ pub const World = struct {
         self.tryAddResource(value) catch @panic("oom");
     }
 
-    pub fn getResourcePtr(self: *const World, T: type) accessType(T, true) {
+    pub fn getResource(self: *const World, T: type) accessType(T, true) {
         const ptr = self.findResourcePtr(accessType(T, false));
         return if (@typeInfo(T) == .optional) ptr else ptr.?;
     }
@@ -678,12 +689,16 @@ pub const World = struct {
 
     pub fn removeAll(self: *World, entity: u16) void {
         var iterator = self.map.valueIterator();
-        while (iterator.next()) |map| map.remove(entity, null);
+        while (iterator.next()) |map| {
+            if (map.kind != .component) continue;
+            map.remove(entity, null);
+        }
     }
 
     pub fn removeExcept(self: *World, entity: u16, Types: anytype) void {
         var iterator = self.map.iterator();
         blk: while (iterator.next()) |entry| {
+            if (entry.value_ptr.kind != .component) continue;
             inline for (Types) |T| {
                 if (entry.key_ptr.* == typeId(T, .component)) continue :blk;
             }

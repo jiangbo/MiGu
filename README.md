@@ -62,9 +62,10 @@ pub fn main(init: std.process.Init) void {
     var world = ecs.World.init(init.gpa);
     defer world.deinit();
 
-    const entity = world.createEntity();
-    world.add(entity, Position{ .x = 10, .y = 20 });
-    world.add(entity, Velocity{ .x = 5, .y = -2 });
+    const entity = world.spawn(.{
+        Position{ .x = 10, .y = 20 },
+        Velocity{ .x = 5, .y = -2 },
+    });
 
     move(&world, 2);
 
@@ -80,7 +81,13 @@ const Position = struct { x: f32, y: f32 };
 const Player = struct {};
 ```
 
-Add components:
+`spawn` creates an entity, adds the supplied components, and returns its ID.
+
+```zig
+const entity = world.spawn(.{ Position{ .x = 1, .y = 2 }, Player{} });
+```
+
+Use `add` or `addMany` to add components to an existing entity.
 
 ```zig
 world.add(entity, Position{ .x = 1, .y = 2 });
@@ -103,7 +110,15 @@ Like `HashMap.getPtr`, MiGu uses shallow const: `*const World` can still return
 mutable pointers or slices to components, resources, and events.
 `Query` follows the same rule.
 
-Remove components:
+`take` removes a component and returns its value, or `null` if it was absent.
+
+```zig
+if (world.take(entity, Position)) |last| {
+    std.debug.print("({d}, {d})\n", .{ last.x, last.y });
+}
+```
+
+Use `remove` or `removeMany` when you do not need the removed values.
 
 ```zig
 world.remove(entity, Player);
@@ -253,8 +268,8 @@ A resource is one value owned by a `World`, with no entity. Resources and
 components of the same type are stored separately. Adding a resource again
 replaces its value.
 
-`getResourcePtr(T)` requires the resource to exist and returns `*T`.
-Use `getResourcePtr(?T)` for a `?*T` that is `null` if the resource is absent.
+`getResource(T)` requires the resource to exist and returns `*T`.
+Use `getResource(?T)` for a `?*T` that is `null` if the resource is absent.
 
 ```zig
 const Clock = struct { hour: u8 = 6 };
@@ -266,10 +281,10 @@ defer world.deinit();
 world.addResource(Clock{});
 world.addResource(Inventory{});
 
-const clock = world.getResourcePtr(Clock);
+const clock = world.getResource(Clock);
 clock.hour += 1;
 world.removeResource(Inventory);
-std.debug.assert(world.getResourcePtr(?Inventory) == null);
+std.debug.assert(world.getResource(?Inventory) == null);
 ```
 
 When resetting a world, `resetKeepResources` keeps all resources.
@@ -293,6 +308,17 @@ for (world.getEvent(SoundPlay)) |event| {
 }
 
 world.clearEvent(SoundPlay);
+```
+
+Use `takeEvent(T)` when at most one event of that type can be pending.
+It returns `null` for an empty queue and consumes the sole event otherwise.
+Multiple pending events trigger an assertion in safety-checked builds.
+
+```zig
+const OpenShop = struct { id: u8 };
+if (world.takeEvent(OpenShop)) |request| {
+    openShop(request.id);
+}
 ```
 
 ## String
