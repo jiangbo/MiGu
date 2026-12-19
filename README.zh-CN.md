@@ -64,7 +64,7 @@ pub fn main(init: std.process.Init) void {
 
     move(&world, 2);
 
-    const position = world.get(entity, Position).?;
+    const position = world.get(entity, Position);
     std.debug.print("position: ({d}, {d})\n", .{ position.x, position.y });
 }
 ```
@@ -84,11 +84,14 @@ world.add(entity, Player{});
 world.addMany(entity, .{ Position{ .x = 1, .y = 2 }, Player{} });
 ```
 
-读取组件：
+传入 `T` 表示组件必须存在，传入 `?T` 表示允许缺失。
+通过类型指定实体时，必需读取要求当前实体和组件都存在，可选读取在任一缺失时返回 `null`。
 
 ```zig
-const position = world.get(entity, Position).?;
-const position_ptr = world.getPtr(entity, Position).?;
+const position = world.get(entity, Position);
+const position_ptr = world.getPtr(entity, Position);
+const velocity = world.get(entity, ?Velocity);
+const velocity_ptr = world.getPtr(entity, ?Velocity);
 ```
 
 与 `HashMap.getPtr` 类似，MiGu 采用浅层 const：`*const World` 仍可返回
@@ -205,7 +208,7 @@ const Position = struct { x: f32 = 0, y: f32 = 0 };
 const Camera = struct { x: f32 = 0, y: f32 = 0 };
 
 fn followPlayer(world: *ecs.World, camera: *Camera) void {
-    const position = world.get(Player, Position) orelse return;
+    const position = world.get(Player, ?Position) orelse return;
 
     camera.x = position.x;
     camera.y = position.y;
@@ -241,6 +244,9 @@ if (world.entities.get(handle)) |alive| {
 资源是属于 `World` 的单个值，不需要实体。同一个类型的资源和组件
 分别存储，重复添加资源会替换原值。
 
+`getResourcePtr(T)` 要求资源存在，返回 `*T`。
+`getResourcePtr(?T)` 返回 `?*T`，资源缺失时返回 `null`。
+
 ```zig
 const Clock = struct { hour: u8 = 6 };
 const Inventory = struct { gold: u32 = 0 };
@@ -251,9 +257,10 @@ defer world.deinit();
 world.addResource(Clock{});
 world.addResource(Inventory{});
 
-const clock = world.getResourcePtr(Clock).?;
+const clock = world.getResourcePtr(Clock);
 clock.hour += 1;
 world.removeResource(Inventory);
+std.debug.assert(world.getResourcePtr(?Inventory) == null);
 ```
 
 重置世界时，`resetKeepResources` 保留全部资源，清除组件、事件和实体。
@@ -340,7 +347,7 @@ pub const migu_options: ecs.Options = .{ .debug_id = 7 };
     // 允许存储缺失时检查 locked，否则可直接解锁。
     defer if (locked) world.unlockPointers(Position, .component);
 
-    const position = world.getPtr(entity, Position).?;
+    const position = world.getPtr(entity, Position);
     position.x += 1;
 }
 ```
@@ -351,7 +358,7 @@ pub const migu_options: ecs.Options = .{ .debug_id = 7 };
 - `Handle` 的版本在同一实体编号复用 32768 次后回绕。
 - 重置世界后，弃用旧 Handle，版本数据被清空。
 - 每种事件最多保存 65535 条。
-- 组件、事件和资源的类型不能是可选类型（`?T`）。
+- 存储组件、事件和资源时，类型必须是非可选类型。
 - 成对提供的接口中，`xxx` 失败时会 panic。需要处理错误时，使用 `tryXxx`。
 - 组件指针可能因扩容、删除或排序失效。
 - 排序使用插入排序，适合每帧处理大体有序的数据。

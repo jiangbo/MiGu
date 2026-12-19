@@ -576,7 +576,12 @@ pub const World = struct {
         self.tryAddResource(value) catch @panic("oom");
     }
 
-    pub fn getResourcePtr(self: *const World, T: type) ?*T {
+    pub fn getResourcePtr(self: *const World, T: type) accessType(T, true) {
+        const ptr = self.findResourcePtr(accessType(T, false));
+        return if (@typeInfo(T) == .optional) ptr else ptr.?;
+    }
+
+    fn findResourcePtr(self: *const World, T: type) ?*T {
         const map = self.storeConst(T, .resource) orelse return null;
         return if (map.len == 0) null else &map.items(T)[0];
     }
@@ -605,7 +610,8 @@ pub const World = struct {
         return hasEntity(map.sparse.items, entity);
     }
 
-    pub fn get(self: *const World, target: anytype, T: type) ?T {
+    pub fn get(self: *const World, target: anytype, T: type) T {
+        if (@typeInfo(T) != .optional) return self.getPtr(target, T).*;
         return if (self.getPtr(target, T)) |ptr| ptr.* else null;
     }
 
@@ -618,7 +624,12 @@ pub const World = struct {
         return value;
     }
 
-    pub fn getPtr(self: *const World, target: anytype, T: type) ?*T {
+    pub fn getPtr(self: *const World, target: anytype, T: type) accessType(T, true) {
+        const ptr = self.findPtr(target, accessType(T, false));
+        return if (@typeInfo(T) == .optional) ptr else ptr.?;
+    }
+
+    fn findPtr(self: *const World, target: anytype, T: type) ?*T {
         const entity = self.resolveEntity(target) orelse return null;
         const map = self.storeConst(T, .component) orelse return null;
         if (!hasEntity(map.sparse.items, entity)) return null;
@@ -709,7 +720,7 @@ pub const World = struct {
         var minCount: usize = std.math.maxInt(usize);
         inline for (All, 0.., &rs.sparse, &rs.values) |T, i, *s, *v| {
             const required = @typeInfo(T) != .optional;
-            if (self.storeConst(queryType(T, false), .component)) |map| {
+            if (self.storeConst(accessType(T, false), .component)) |map| {
                 if (required and map.len == 0) return .{};
                 s.*, v.* = .{ map.sparse.items, map.values };
                 const pick = if (byFirst) i == 0 else map.len < minCount;
@@ -727,7 +738,7 @@ pub const World = struct {
     }
 };
 
-fn queryType(T: type, comptime pointer: bool) type {
+fn accessType(T: type, comptime pointer: bool) type {
     return switch (@typeInfo(T)) {
         .optional => |o| if (pointer) ?*o.child else o.child,
         else => if (pointer) *T else T,
@@ -736,7 +747,7 @@ fn queryType(T: type, comptime pointer: bool) type {
 
 fn Pointers(Components: anytype) type {
     var types: [Components.len]type = undefined;
-    for (Components, 0..) |T, i| types[i] = queryType(T, true);
+    for (Components, 0..) |T, i| types[i] = accessType(T, true);
     return @Tuple(&types);
 }
 
@@ -780,7 +791,7 @@ pub fn Query(All: anytype, None: anytype) type {
                     const required = @typeInfo(T) != .optional;
                     const direct = required and (oneRequired or i == self.first);
                     if (direct or hasEntity(sparse, entity)) {
-                        const items: [*]queryType(T, false) =
+                        const items: [*]accessType(T, false) =
                             @ptrCast(@alignCast(self.values[i]));
                         row.ptrs[i] = &items[if (direct) index else sparse[entity]];
                     } else if (!required) {
@@ -798,7 +809,7 @@ pub fn Query(All: anytype, None: anytype) type {
         fn addChecked(world: *World, entity: u16, value: anytype) void {
             const T = @TypeOf(value);
             const inQuery = inline for (All ++ None) |C| {
-                if (queryType(C, false) == T) break true;
+                if (accessType(C, false) == T) break true;
             } else false;
             if (inQuery) std.debug.assert(world.has(entity, T));
             world.add(entity, value);
@@ -823,7 +834,7 @@ pub fn Query(All: anytype, None: anytype) type {
                 return result;
             }
 
-            pub fn getPtr(self: @This(), T: type) queryType(T, true) {
+            pub fn getPtr(self: @This(), T: type) accessType(T, true) {
                 const i = blk: inline for (All, 0..) |Comp, i| {
                     if (Comp == T) break :blk i;
                 } else @compileError(@typeName(T) ++ " is not in query type");

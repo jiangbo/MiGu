@@ -30,15 +30,15 @@ test "explicit component id and separate resource and event stores" {
     world.addResource(Value{ .value = 20 });
     world.addEvent(Value{ .value = 30 });
 
-    try std.testing.expectEqual(10, world.get(entity, Value).?.value);
-    try std.testing.expectEqual(20, world.getResourcePtr(Value).?.value);
+    try std.testing.expectEqual(10, world.get(entity, Value).value);
+    try std.testing.expectEqual(20, world.getResourcePtr(Value).value);
     const events = world.getEvent(Value);
     try std.testing.expectEqual(1, events.len);
     try std.testing.expectEqual(30, events[0].value);
 
     world.removeEvent(Value);
     world.removeResource(Value);
-    try std.testing.expectEqual(10, world.get(entity, Value).?.value);
+    try std.testing.expectEqual(10, world.get(entity, Value).value);
 }
 
 test "create entity and add get remove component" {
@@ -49,10 +49,10 @@ test "create entity and add get remove component" {
     world.add(entity, Position{ .x = 10, .y = 20 });
 
     try std.testing.expect(world.has(entity, Position));
-    try std.testing.expectEqual(10, world.get(entity, Position).?.x);
+    try std.testing.expectEqual(10, world.get(entity, Position).x);
 
-    world.getPtr(entity, Position).?.x = 30;
-    try std.testing.expectEqual(30, world.get(entity, Position).?.x);
+    world.getPtr(entity, Position).x = 30;
+    try std.testing.expectEqual(30, world.get(entity, Position).x);
 
     world.remove(entity, Position);
     try std.testing.expect(!world.has(entity, Position));
@@ -71,7 +71,7 @@ test "storage keeps values after growth" {
 
     for (0..128) |i| {
         const entity: ecs.Entity = @intCast(i);
-        const position = world.get(entity, Position).?;
+        const position = world.get(entity, Position);
         const value: f32 = @floatFromInt(i);
         try std.testing.expectEqual(value, position.x);
         try std.testing.expectEqual(-value, position.y);
@@ -113,7 +113,7 @@ test "locked component pointers survive overwrites and map growth" {
     const locked = world.lockPointers(Position, .component);
     defer if (locked) world.unlockPointers(Position, .component);
     try std.testing.expectEqual(std.debug.runtime_safety, locked);
-    const position = world.getPtr(first, Position).?;
+    const position = world.getPtr(first, Position);
 
     {
         const nested = world.lockPointers(Position, .component);
@@ -126,7 +126,7 @@ test "locked component pointers survive overwrites and map growth" {
     const oldCapacity = world.map.capacity();
     inline for (1..33) |size| world.addResource(@as([size]u8, @splat(0)));
     try std.testing.expect(world.map.capacity() > oldCapacity);
-    try std.testing.expectEqual(position, world.getPtr(first, Position).?);
+    try std.testing.expectEqual(position, world.getPtr(first, Position));
     try std.testing.expectEqual(3, position.x);
 }
 
@@ -144,7 +144,7 @@ test "clear resets sparse indices before reuse" {
     world.add(last, Velocity{ .x = 3 });
     try std.testing.expect(!world.has(first, Velocity));
     try std.testing.expect(!world.has(gap, Velocity));
-    try std.testing.expectEqual(3, world.get(last, Velocity).?.x);
+    try std.testing.expectEqual(3, world.get(last, Velocity).x);
 }
 
 test "query entry points accept const world" {
@@ -184,7 +184,7 @@ test "add many and query components" {
     try std.testing.expectEqual(null, query.next());
 
     const spawned = world.spawn(.{ Position{ .x = 5 }, Player{} });
-    try std.testing.expectEqual(5, world.get(spawned, Position).?.x);
+    try std.testing.expectEqual(5, world.get(spawned, Position).x);
     try std.testing.expect(world.has(spawned, Player));
 }
 
@@ -204,7 +204,7 @@ test "remove many keeps other components and entities" {
     try std.testing.expect(!world.has(first, Velocity));
     try std.testing.expect(world.has(first, Player));
     try std.testing.expectEqual(first, world.current(Player).?);
-    try std.testing.expectEqual(2, world.get(second, Position).?.x);
+    try std.testing.expectEqual(2, world.get(second, Position).x);
     try std.testing.expect(world.has(second, Velocity));
 }
 
@@ -303,14 +303,14 @@ test "current returns the entity selected for a type" {
 
     try std.testing.expectEqual(null, world.current(Player));
     try std.testing.expect(!world.has(Player, Position));
-    try std.testing.expectEqual(null, world.get(Player, Position));
-    try std.testing.expectEqual(null, world.getPtr(Player, Position));
+    try std.testing.expectEqual(null, world.get(Player, ?Position));
+    try std.testing.expectEqual(null, world.getPtr(Player, ?Position));
     try std.testing.expectEqual(null, world.takeCurrent(Player));
 
     const player = world.createCurrentEntity(Player);
     try std.testing.expectEqual(player, world.current(Player).?);
     try std.testing.expect(!world.has(Player, Position));
-    try std.testing.expectEqual(null, world.get(Player, Position));
+    try std.testing.expectEqual(null, world.get(Player, ?Position));
     world.addMany(player, .{
         Player{},
         Position{ .x = 5 },
@@ -318,9 +318,9 @@ test "current returns the entity selected for a type" {
 
     try std.testing.expectEqual(player, world.current(Player).?);
     try std.testing.expect(world.has(Player, Position));
-    try std.testing.expectEqual(5, world.get(Player, Position).?.x);
-    world.getPtr(Player, Position).?.x = 9;
-    try std.testing.expectEqual(9, world.get(Player, Position).?.x);
+    try std.testing.expectEqual(5, world.get(Player, Position).x);
+    world.getPtr(Player, Position).x = 9;
+    try std.testing.expectEqual(9, world.get(Player, Position).x);
     try std.testing.expectEqual(9, world.take(Player, Position).?.x);
     try std.testing.expect(!world.has(Player, Position));
     try std.testing.expectEqual(null, world.take(Player, Position));
@@ -330,7 +330,7 @@ test "current returns the entity selected for a type" {
     try std.testing.expectEqual(player, taken);
     try std.testing.expectEqual(null, world.takeCurrent(Player));
     try std.testing.expect(!world.has(Player, Position));
-    try std.testing.expectEqual(null, world.get(Player, Position));
+    try std.testing.expectEqual(null, world.get(Player, ?Position));
 
     world.setCurrent(player, Player);
     world.clearCurrent(Player);
@@ -428,16 +428,16 @@ test "remove except keeps listed components and other world data" {
     world.addEvent(Player{});
 
     world.removeExcept(first, .{ Position, Idle });
-    try std.testing.expectEqual(1, world.get(first, Position).?.x);
+    try std.testing.expectEqual(1, world.get(first, Position).x);
     try std.testing.expect(!world.has(first, Velocity));
     try std.testing.expect(!world.has(first, Player));
     try std.testing.expect(!world.has(first, Idle));
     try std.testing.expectEqual(first, world.current(Player).?);
     try std.testing.expectEqual(first, world.current(Hidden).?);
-    try std.testing.expectEqual(2, world.get(second, Position).?.x);
+    try std.testing.expectEqual(2, world.get(second, Position).x);
     try std.testing.expect(world.has(second, Velocity));
     try std.testing.expect(world.has(second, Player));
-    try std.testing.expectEqual(3, world.getResourcePtr(Velocity).?.x);
+    try std.testing.expectEqual(3, world.getResourcePtr(Velocity).x);
     try std.testing.expectEqual(1, world.getEvent(Player).len);
 
     world.removeExcept(first, .{});
@@ -479,7 +479,7 @@ test "reset clears world" {
 
     try std.testing.expectEqual(0, world.count(Position));
     try std.testing.expectEqual(0, world.getEvent(SoundPlay).len);
-    try std.testing.expect(world.getResourcePtr(Clock) == null);
+    try std.testing.expect(world.getResourcePtr(?Clock) == null);
 }
 
 test "resource is separate from component and holds one value" {
@@ -489,21 +489,21 @@ test "resource is separate from component and holds one value" {
     const entity = world.createEntity();
     world.add(entity, Clock{ .hour = 7 });
 
-    try std.testing.expect(world.getResourcePtr(Clock) == null);
+    try std.testing.expect(world.getResourcePtr(?Clock) == null);
     world.addResource(Clock{ .hour = 9 });
     {
         const locked = world.lockPointers(Clock, .resource);
         defer if (locked) world.unlockPointers(Clock, .resource);
-        const clock = world.getResourcePtr(Clock).?;
+        const clock = world.getResourcePtr(Clock);
         world.addResource(Clock{ .hour = 10 });
-        try std.testing.expectEqual(clock, world.getResourcePtr(Clock).?);
+        try std.testing.expectEqual(clock, world.getResourcePtr(Clock));
         try std.testing.expectEqual(10, clock.hour);
     }
-    try std.testing.expectEqual(7, world.get(entity, Clock).?.hour);
+    try std.testing.expectEqual(7, world.get(entity, Clock).hour);
 
     world.removeResource(Clock);
-    try std.testing.expect(world.getResourcePtr(Clock) == null);
-    try std.testing.expectEqual(7, world.get(entity, Clock).?.hour);
+    try std.testing.expect(world.getResourcePtr(?Clock) == null);
+    try std.testing.expectEqual(7, world.get(entity, Clock).hour);
 }
 
 test "reset keeps all resources and drops others" {
@@ -521,17 +521,17 @@ test "reset keeps all resources and drops others" {
     world.addResource(Player{});
     world.addEvent(Clock{ .hour = 11 });
     const handle = world.entities.to(enemy);
-    const clock = world.getResourcePtr(Clock).?;
+    const clock = world.getResourcePtr(Clock);
     world.resetKeepResources();
 
-    try std.testing.expectEqual(clock, world.getResourcePtr(Clock).?);
-    try std.testing.expect(world.getResourcePtr(Player) != null);
+    try std.testing.expectEqual(clock, world.getResourcePtr(Clock));
+    try std.testing.expect(world.getResourcePtr(?Player) != null);
     try std.testing.expectEqual(0, world.getEvent(Clock).len);
     try std.testing.expectEqual(null, world.entities.get(handle));
     try std.testing.expectEqual(0, world.createEntity());
     world.resetKeepResources();
-    try std.testing.expectEqual(9, world.getResourcePtr(Clock).?.hour);
-    try std.testing.expectEqual(12, world.getResourcePtr(Inventory).?.gold);
+    try std.testing.expectEqual(9, world.getResourcePtr(Clock).hour);
+    try std.testing.expectEqual(12, world.getResourcePtr(Inventory).gold);
     try std.testing.expectEqual(0, world.count(Clock));
     try std.testing.expectEqual(0, world.count(Enemy));
 }
@@ -593,32 +593,32 @@ test "const world can modify stored values" {
 
     const world: *const ecs.World = &worldMut;
     try std.testing.expect(world.has(entity, Position));
-    try std.testing.expectEqual(12, world.get(entity, Position).?.x);
-    try std.testing.expectEqual(12, world.getPtr(entity, Position).?.x);
-    world.getPtr(entity, Position).?.x = 18;
-    try std.testing.expectEqual(18, world.get(entity, Position).?.x);
+    try std.testing.expectEqual(12, world.get(entity, Position).x);
+    try std.testing.expectEqual(12, world.getPtr(entity, Position).x);
+    world.getPtr(entity, Position).x = 18;
+    try std.testing.expectEqual(18, world.get(entity, Position).x);
     try std.testing.expectEqual(entity, world.current(Player).?);
-    try std.testing.expect(world.getPtr(entity, Velocity) == null);
+    try std.testing.expect(world.getPtr(entity, ?Velocity) == null);
     var entities, var positions = world.slice(Position);
     try std.testing.expectEqual(1, entities.len);
     try std.testing.expectEqual(entity, entities[0]);
     try std.testing.expectEqual(1, positions.len);
     positions[0].x = 20;
-    try std.testing.expectEqual(20, world.get(entity, Position).?.x);
+    try std.testing.expectEqual(20, world.get(entity, Position).x);
     worldMut.remove(entity, Position);
-    try std.testing.expectEqual(null, world.getPtr(entity, Position));
-    try std.testing.expectEqual(null, world.get(entity, Position));
+    try std.testing.expectEqual(null, world.getPtr(entity, ?Position));
+    try std.testing.expectEqual(null, world.get(entity, ?Position));
     entities, positions = world.slice(Position);
     try std.testing.expectEqual(0, entities.len);
     try std.testing.expectEqual(0, positions.len);
-    try std.testing.expectEqual(24, world.getResourcePtr(Position).?.x);
+    try std.testing.expectEqual(24, world.getResourcePtr(Position).x);
     try std.testing.expectEqual(36, world.getEvent(Position)[0].x);
     world.getEvent(Position)[0].x = 40;
     try std.testing.expectEqual(40, world.getEvent(Position)[0].x);
-    world.getResourcePtr(Position).?.x = 48;
-    try std.testing.expectEqual(48, world.getResourcePtr(Position).?.x);
+    world.getResourcePtr(Position).x = 48;
+    try std.testing.expectEqual(48, world.getResourcePtr(Position).x);
     worldMut.removeResource(Position);
-    try std.testing.expectEqual(null, world.getResourcePtr(Position));
+    try std.testing.expectEqual(null, world.getResourcePtr(?Position));
 }
 
 test "string components retain their types and share text after loading" {
@@ -666,16 +666,16 @@ test "save and load versioned world" {
     var loaded = try ecs.load(std.testing.allocator, &reader);
     defer loaded.deinit();
 
-    try std.testing.expectEqual(12, loaded.get(entity, Position).?.x);
-    try std.testing.expectEqual(34, loaded.get(entity, Position).?.y);
+    try std.testing.expectEqual(12, loaded.get(entity, Position).x);
+    try std.testing.expectEqual(34, loaded.get(entity, Position).y);
     try std.testing.expect(loaded.has(entity, Player));
     try std.testing.expectEqual(entity, loaded.current(Player).?);
-    try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).?.hour);
+    try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).hour);
     try std.testing.expectEqual(7, loaded.getEvent(SoundPlay)[0].id);
     try std.testing.expectEqual(removed, loaded.createEntity());
 
     loaded.resetKeepResources();
-    try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).?.hour);
+    try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).hour);
     try std.testing.expectEqual(0, loaded.count(Position));
     try std.testing.expectEqual(0, loaded.getEvent(SoundPlay).len);
 }
@@ -718,9 +718,9 @@ test "optional query keeps rows when component store or value is missing" {
     try std.testing.expectEqual(second, present.entity);
     try std.testing.expectEqual(3, present.get(?Velocity).?.x);
     present.getPtr(?Velocity).?.x = 4;
-    try std.testing.expectEqual(4, world.get(second, Velocity).?.x);
+    try std.testing.expectEqual(4, world.get(second, Velocity).x);
     query.add(&world, second, Velocity{ .x = 5 });
-    try std.testing.expectEqual(5, world.get(second, Velocity).?.x);
+    try std.testing.expectEqual(5, world.get(second, Velocity).x);
     try std.testing.expectEqual(null, query.next());
 
     world.clear(Velocity);
@@ -805,7 +805,7 @@ fn exerciseWorldOom(gpa: std.mem.Allocator) !void {
     try world.tryAddEvent(SoundPlay{ .id = 7 });
 
     try std.testing.expectEqual(2, world.stats().alive);
-    try std.testing.expectEqual(3, world.get(first, Velocity).?.x);
+    try std.testing.expectEqual(3, world.get(first, Velocity).x);
 }
 
 test "world fallible operations handle allocation failure without leaking" {
@@ -819,9 +819,9 @@ fn loadSnapshotOom(gpa: std.mem.Allocator, data: []const u8) !void {
     defer loaded.deinit();
 
     try std.testing.expectEqual(1, loaded.stats().alive);
-    try std.testing.expectEqual(12, loaded.get(1, Position).?.x);
+    try std.testing.expectEqual(12, loaded.get(1, Position).x);
     try std.testing.expect(loaded.has(1, Player));
-    try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).?.hour);
+    try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).hour);
     try std.testing.expectEqual(7, loaded.getEvent(SoundPlay)[0].id);
 }
 

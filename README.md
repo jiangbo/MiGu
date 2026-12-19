@@ -68,7 +68,7 @@ pub fn main(init: std.process.Init) void {
 
     move(&world, 2);
 
-    const position = world.get(entity, Position).?;
+    const position = world.get(entity, Position);
     std.debug.print("position: ({d}, {d})\n", .{ position.x, position.y });
 }
 ```
@@ -88,11 +88,15 @@ world.add(entity, Player{});
 world.addMany(entity, .{ Position{ .x = 1, .y = 2 }, Player{} });
 ```
 
-Read components:
+Pass `T` to read a required component and `?T` if it can be absent.
+When you pass a type as the target, the required form also needs a current
+entity. The optional form returns `null` if the target or component is missing.
 
 ```zig
-const position = world.get(entity, Position).?;
-const position_ptr = world.getPtr(entity, Position).?;
+const position = world.get(entity, Position);
+const position_ptr = world.getPtr(entity, Position);
+const velocity = world.get(entity, ?Velocity);
+const velocity_ptr = world.getPtr(entity, ?Velocity);
 ```
 
 Like `HashMap.getPtr`, MiGu uses shallow const: `*const World` can still return
@@ -211,7 +215,7 @@ const Position = struct { x: f32 = 0, y: f32 = 0 };
 const Camera = struct { x: f32 = 0, y: f32 = 0 };
 
 fn followPlayer(world: *ecs.World, camera: *Camera) void {
-    const position = world.get(Player, Position) orelse return;
+    const position = world.get(Player, ?Position) orelse return;
 
     camera.x = position.x;
     camera.y = position.y;
@@ -249,6 +253,9 @@ A resource is one value owned by a `World`, with no entity. Resources and
 components of the same type are stored separately. Adding a resource again
 replaces its value.
 
+`getResourcePtr(T)` requires the resource to exist and returns `*T`.
+Use `getResourcePtr(?T)` for a `?*T` that is `null` if the resource is absent.
+
 ```zig
 const Clock = struct { hour: u8 = 6 };
 const Inventory = struct { gold: u32 = 0 };
@@ -259,9 +266,10 @@ defer world.deinit();
 world.addResource(Clock{});
 world.addResource(Inventory{});
 
-const clock = world.getResourcePtr(Clock).?;
+const clock = world.getResourcePtr(Clock);
 clock.hour += 1;
 world.removeResource(Inventory);
+std.debug.assert(world.getResourcePtr(?Inventory) == null);
 ```
 
 When resetting a world, `resetKeepResources` keeps all resources.
@@ -354,7 +362,7 @@ Lock the component, event, or resource store while using its pointers or slices.
     // Check locked if the store may be absent. Otherwise, unlock directly.
     defer if (locked) world.unlockPointers(Position, .component);
 
-    const position = world.getPtr(entity, Position).?;
+    const position = world.getPtr(entity, Position);
     position.x += 1;
 }
 ```
@@ -365,7 +373,7 @@ Lock the component, event, or resource store while using its pointers or slices.
 - A `Handle` version wraps after 32768 reuses of the same entity ID.
 - Discard old handles after resetting the world, as version data is cleared.
 - Each event type holds up to 65535 events.
-- Component, event, and resource types must not be optional (`?T`).
+- Stored components, events, and resources must have non-optional types.
 - When both `xxx` and `tryXxx` are available, `xxx` panics on failure.
   Use `tryXxx` to handle errors.
 - Component pointers may be invalidated by storage growth, removal, or sorting.
