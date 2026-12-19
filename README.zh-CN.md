@@ -193,9 +193,11 @@ fn markIdleAfterQuery(world: *ecs.World) void {
 }
 ```
 
-## Identity
+## Current
 
-`Identity` 用来记录某种类型对应的唯一实体，比如玩家。
+每种类型最多指定一个当前实体。用 `world.setCurrent(entity, Player)` 切换玩家，
+用 `world.current(Player)` 获取当前玩家。将 `Player` 作为 `get`、`getPtr`、
+`has` 或 `take` 的第一个参数时，操作的就是当前玩家。
 
 ```zig
 const Player = struct {};
@@ -210,12 +212,14 @@ fn followPlayer(world: *ecs.World, camera: *Camera) void {
 }
 
 fn createPlayer(world: *ecs.World) void {
-    const player = world.createIdentity(Player);
+    const player = world.createCurrentEntity(Player);
     world.add(player, Position{ .x = 10, .y = 20 });
 }
 ```
 
-它不会自动创建组件，只记录实体编号。
+当前玩家无需持有 `Player` 组件。移除组件会保留关联，销毁实体会自动解除关联。
+用 `world.clearCurrent(Player)` 解除关联，或用 `world.takeCurrent(Player)`
+在解除关联的同时取回实体。
 
 ## Handle
 

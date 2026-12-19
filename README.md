@@ -199,9 +199,11 @@ fn markIdleAfterQuery(world: *ecs.World) void {
 }
 ```
 
-## Identity
+## Current
 
-An identity stores one entity for a type, such as the player.
+Each type can have one current entity. Use `world.setCurrent(entity, Player)`
+to switch players and `world.current(Player)` to look up the current player.
+Passing `Player` to `get`, `getPtr`, `has` or `take` selects that entity.
 
 ```zig
 const Player = struct {};
@@ -216,12 +218,14 @@ fn followPlayer(world: *ecs.World, camera: *Camera) void {
 }
 
 fn createPlayer(world: *ecs.World) void {
-    const player = world.createIdentity(Player);
+    const player = world.createCurrentEntity(Player);
     world.add(player, Position{ .x = 10, .y = 20 });
 }
 ```
 
-It does not create a component automatically. It only records the entity id.
+The entity does not need a `Player` component. Removing components preserves
+the selection. Destroying the entity clears it. Use `world.clearCurrent(Player)`
+to clear the selection or `world.takeCurrent(Player)` to also return the entity.
 
 ## Handle
 

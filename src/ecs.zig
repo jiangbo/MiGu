@@ -96,7 +96,7 @@ const Store = struct {
     len: u16 = 0,
     denseCap: u32 = 0,
     valueCap: u32 = 0,
-    identity: u16 = invalid,
+    current: u16 = invalid,
     alignment: std.mem.Alignment = .@"1",
     valueSize: u16 = 0,
 
@@ -268,7 +268,7 @@ pub fn save(world: *const World, writer: *std.Io.Writer) !void {
         try writer.writeInt(TypeId, entry.key_ptr.*, .little);
         try writer.writeInt(u8, @backingInt(store.kind), .little);
         try writer.writeInt(u16, store.len, .little);
-        try writer.writeInt(u16, store.identity, .little);
+        try writer.writeInt(u16, store.current, .little);
         try writer.writeInt(u16, store.valueSize, .little);
         try writer.writeInt(u8, @backingInt(store.alignment), .little);
         const count = if (store.kind == .component) store.len else 0;
@@ -316,7 +316,7 @@ pub fn load(gpa: Allocator, reader: *std.Io.Reader) !World {
         const store = world.map.getOrPutAssumeCapacity(id).value_ptr;
         store.* = .{ .kind = kind };
         store.len = try reader.takeInt(u16, .little);
-        store.identity = try reader.takeInt(u16, .little);
+        store.current = try reader.takeInt(u16, .little);
         store.valueSize = try reader.takeInt(u16, .little);
         const alignment = try reader.takeInt(u8, .little);
         store.alignment = @fromBackingInt(@intCast(alignment));
@@ -431,7 +431,7 @@ pub const World = struct {
         while (iterator.next()) |map| {
             if (keepResources and map.kind == .resource) continue;
             map.clear();
-            map.identity = invalid;
+            map.current = invalid;
         }
         self.entities.versions.clearRetainingCapacity();
         self.entities.deleted.clearRetainingCapacity();
@@ -441,9 +441,9 @@ pub const World = struct {
         return self.entities.create(self.allocator);
     }
 
-    pub fn trySetIdentity(self: *World, entity: u16, T: type) Oom!void {
+    pub fn trySetCurrent(self: *World, entity: u16, T: type) Oom!void {
         _ = self.entities.to(entity);
-        (try self.tryAssure(T, .component)).identity = entity;
+        (try self.tryAssure(T, .component)).current = entity;
     }
 
     pub fn tryAddEvent(self: *World, value: anytype) EventError!void {
@@ -492,7 +492,7 @@ pub const World = struct {
         var iterator = self.map.valueIterator();
         while (iterator.next()) |map| {
             map.remove(entity, null);
-            if (map.identity == entity) map.identity = invalid;
+            if (map.current == entity) map.current = invalid;
         }
         self.entities.destroy(entity);
     }
@@ -506,7 +506,7 @@ pub const World = struct {
         var stores = self.map.valueIterator();
         while (stores.next()) |map| {
             if (map.kind != .component) continue;
-            if (hasEntity(sparse, map.identity)) map.identity = invalid;
+            if (hasEntity(sparse, map.current)) map.current = invalid;
             if (map == target) continue;
 
             if (map.len < entities.len) {
@@ -525,30 +525,30 @@ pub const World = struct {
         target.clear();
     }
 
-    pub fn setIdentity(self: *World, entity: u16, T: type) void {
-        self.trySetIdentity(entity, T) catch @panic("oom");
+    pub fn setCurrent(self: *World, entity: u16, T: type) void {
+        self.trySetCurrent(entity, T) catch @panic("oom");
     }
 
-    pub fn createIdentity(self: *World, T: type) u16 {
+    pub fn createCurrentEntity(self: *World, T: type) u16 {
         const entity = self.createEntity();
-        self.setIdentity(entity, T);
+        self.setCurrent(entity, T);
         return entity;
     }
 
-    pub fn getIdentity(self: *const World, T: type) ?u16 {
+    pub fn current(self: *const World, T: type) ?u16 {
         const map = self.storeConst(T, .component) orelse return null;
-        return if (map.identity == invalid) null else map.identity;
+        return if (map.current == invalid) null else map.current;
     }
 
-    pub fn takeIdentity(self: *World, T: type) ?u16 {
+    pub fn takeCurrent(self: *World, T: type) ?u16 {
         const map = self.store(T, .component) orelse return null;
-        const entity = map.identity;
-        map.identity = invalid;
+        const entity = map.current;
+        map.current = invalid;
         return if (entity == invalid) null else entity;
     }
 
-    pub fn removeIdentity(self: *World, T: type) void {
-        if (self.store(T, .component)) |map| map.identity = invalid;
+    pub fn clearCurrent(self: *World, T: type) void {
+        if (self.store(T, .component)) |map| map.current = invalid;
     }
 
     pub fn addEvent(self: *World, value: anytype) void {
@@ -595,7 +595,7 @@ pub const World = struct {
     }
 
     fn resolveEntity(self: *const World, target: anytype) ?Entity {
-        if (@TypeOf(target) == type) return self.getIdentity(target);
+        if (@TypeOf(target) == type) return self.current(target);
         return @as(Entity, target);
     }
 

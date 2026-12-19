@@ -196,14 +196,14 @@ test "remove many keeps other components and entities" {
     const second = world.createEntity();
     world.addMany(first, .{ Position{ .x = 1 }, Velocity{}, Player{} });
     world.addMany(second, .{ Position{ .x = 2 }, Velocity{} });
-    world.setIdentity(first, Player);
+    world.setCurrent(first, Player);
 
     world.removeMany(first, .{ Position, Hidden, Velocity });
 
     try std.testing.expect(!world.has(first, Position));
     try std.testing.expect(!world.has(first, Velocity));
     try std.testing.expect(world.has(first, Player));
-    try std.testing.expectEqual(first, world.getIdentity(Player).?);
+    try std.testing.expectEqual(first, world.current(Player).?);
     try std.testing.expectEqual(2, world.get(second, Position).?.x);
     try std.testing.expect(world.has(second, Velocity));
 }
@@ -297,18 +297,18 @@ test "reverse query can destroy matching entities" {
     try std.testing.expect(!world.has(second, Dead));
 }
 
-test "identity stores one entity for type" {
+test "current returns the entity selected for a type" {
     var world = ecs.World.init(std.testing.allocator);
     defer world.deinit();
 
-    try std.testing.expectEqual(null, world.getIdentity(Player));
+    try std.testing.expectEqual(null, world.current(Player));
     try std.testing.expect(!world.has(Player, Position));
     try std.testing.expectEqual(null, world.get(Player, Position));
     try std.testing.expectEqual(null, world.getPtr(Player, Position));
-    try std.testing.expectEqual(null, world.takeIdentity(Player));
+    try std.testing.expectEqual(null, world.takeCurrent(Player));
 
-    const player = world.createIdentity(Player);
-    try std.testing.expectEqual(player, world.getIdentity(Player).?);
+    const player = world.createCurrentEntity(Player);
+    try std.testing.expectEqual(player, world.current(Player).?);
     try std.testing.expect(!world.has(Player, Position));
     try std.testing.expectEqual(null, world.get(Player, Position));
     world.addMany(player, .{
@@ -316,7 +316,7 @@ test "identity stores one entity for type" {
         Position{ .x = 5 },
     });
 
-    try std.testing.expectEqual(player, world.getIdentity(Player).?);
+    try std.testing.expectEqual(player, world.current(Player).?);
     try std.testing.expect(world.has(Player, Position));
     try std.testing.expectEqual(5, world.get(Player, Position).?.x);
     world.getPtr(Player, Position).?.x = 9;
@@ -326,41 +326,41 @@ test "identity stores one entity for type" {
     try std.testing.expectEqual(null, world.take(Player, Position));
     world.add(player, Position{ .x = 9 });
 
-    const taken = world.takeIdentity(Player).?;
+    const taken = world.takeCurrent(Player).?;
     try std.testing.expectEqual(player, taken);
-    try std.testing.expectEqual(null, world.takeIdentity(Player));
+    try std.testing.expectEqual(null, world.takeCurrent(Player));
     try std.testing.expect(!world.has(Player, Position));
     try std.testing.expectEqual(null, world.get(Player, Position));
 
-    world.setIdentity(player, Player);
-    world.removeIdentity(Player);
-    try std.testing.expectEqual(null, world.getIdentity(Player));
+    world.setCurrent(player, Player);
+    world.clearCurrent(Player);
+    try std.testing.expectEqual(null, world.current(Player));
 }
 
-test "remove all keeps identities and destroy clears them" {
+test "removeAll preserves current entities and destroy clears them" {
     var world = ecs.World.init(std.testing.allocator);
     defer world.deinit();
 
-    const first = world.createIdentity(Player);
-    world.setIdentity(first, Hidden);
+    const first = world.createCurrentEntity(Player);
+    world.setCurrent(first, Hidden);
     world.addMany(first, .{ Player{}, Position{} });
-    const second = world.createIdentity(Enemy);
+    const second = world.createCurrentEntity(Enemy);
 
     world.removeAll(first);
     try std.testing.expect(!world.has(first, Player));
     try std.testing.expect(!world.has(first, Position));
-    try std.testing.expectEqual(first, world.getIdentity(Player).?);
-    try std.testing.expectEqual(first, world.getIdentity(Hidden).?);
+    try std.testing.expectEqual(first, world.current(Player).?);
+    try std.testing.expectEqual(first, world.current(Hidden).?);
 
     world.add(first, Position{});
     world.destroyEntity(first);
     try std.testing.expect(!world.has(first, Position));
-    try std.testing.expectEqual(null, world.getIdentity(Player));
-    try std.testing.expectEqual(null, world.getIdentity(Hidden));
-    try std.testing.expectEqual(second, world.getIdentity(Enemy).?);
+    try std.testing.expectEqual(null, world.current(Player));
+    try std.testing.expectEqual(null, world.current(Hidden));
+    try std.testing.expectEqual(second, world.current(Enemy).?);
     try std.testing.expectEqual(first, world.createEntity());
-    try std.testing.expectEqual(null, world.getIdentity(Player));
-    try std.testing.expectEqual(null, world.getIdentity(Hidden));
+    try std.testing.expectEqual(null, world.current(Player));
+    try std.testing.expectEqual(null, world.current(Hidden));
 }
 
 test "events are stored and cleared by type" {
@@ -419,8 +419,8 @@ test "remove except keeps listed components and other world data" {
     var world = ecs.World.init(std.testing.allocator);
     defer world.deinit();
 
-    const first = world.createIdentity(Player);
-    world.setIdentity(first, Hidden);
+    const first = world.createCurrentEntity(Player);
+    world.setCurrent(first, Hidden);
     world.addMany(first, .{ Position{ .x = 1 }, Velocity{}, Player{} });
     const second = world.createEntity();
     world.addMany(second, .{ Position{ .x = 2 }, Velocity{}, Player{} });
@@ -432,8 +432,8 @@ test "remove except keeps listed components and other world data" {
     try std.testing.expect(!world.has(first, Velocity));
     try std.testing.expect(!world.has(first, Player));
     try std.testing.expect(!world.has(first, Idle));
-    try std.testing.expectEqual(first, world.getIdentity(Player).?);
-    try std.testing.expectEqual(first, world.getIdentity(Hidden).?);
+    try std.testing.expectEqual(first, world.current(Player).?);
+    try std.testing.expectEqual(first, world.current(Hidden).?);
     try std.testing.expectEqual(2, world.get(second, Position).?.x);
     try std.testing.expect(world.has(second, Velocity));
     try std.testing.expect(world.has(second, Player));
@@ -442,8 +442,8 @@ test "remove except keeps listed components and other world data" {
 
     world.removeExcept(first, .{});
     try std.testing.expect(!world.has(first, Position));
-    try std.testing.expectEqual(first, world.getIdentity(Player).?);
-    try std.testing.expectEqual(first, world.getIdentity(Hidden).?);
+    try std.testing.expectEqual(first, world.current(Player).?);
+    try std.testing.expectEqual(first, world.current(Hidden).?);
 }
 
 test "destroy entities removes every entity with component" {
@@ -587,7 +587,7 @@ test "const world can modify stored values" {
 
     const entity = worldMut.createEntity();
     worldMut.add(entity, Position{ .x = 12 });
-    worldMut.setIdentity(entity, Player);
+    worldMut.setCurrent(entity, Player);
     worldMut.addResource(Position{ .x = 24 });
     worldMut.addEvent(Position{ .x = 36 });
 
@@ -597,7 +597,7 @@ test "const world can modify stored values" {
     try std.testing.expectEqual(12, world.getPtr(entity, Position).?.x);
     world.getPtr(entity, Position).?.x = 18;
     try std.testing.expectEqual(18, world.get(entity, Position).?.x);
-    try std.testing.expectEqual(entity, world.getIdentity(Player).?);
+    try std.testing.expectEqual(entity, world.current(Player).?);
     try std.testing.expect(world.getPtr(entity, Velocity) == null);
     var entities, var positions = world.slice(Position);
     try std.testing.expectEqual(1, entities.len);
@@ -654,7 +654,7 @@ test "save and load versioned world" {
     const entity = world.createEntity();
     world.add(entity, Position{ .x = 12, .y = 34 });
     world.add(entity, Player{});
-    world.setIdentity(entity, Player);
+    world.setCurrent(entity, Player);
     world.addResource(Clock{ .hour = 9 });
     world.addEvent(SoundPlay{ .id = 7 });
     world.destroyEntity(removed);
@@ -669,7 +669,7 @@ test "save and load versioned world" {
     try std.testing.expectEqual(12, loaded.get(entity, Position).?.x);
     try std.testing.expectEqual(34, loaded.get(entity, Position).?.y);
     try std.testing.expect(loaded.has(entity, Player));
-    try std.testing.expectEqual(entity, loaded.getIdentity(Player).?);
+    try std.testing.expectEqual(entity, loaded.current(Player).?);
     try std.testing.expectEqual(9, loaded.getResourcePtr(Clock).?.hour);
     try std.testing.expectEqual(7, loaded.getEvent(SoundPlay)[0].id);
     try std.testing.expectEqual(removed, loaded.createEntity());
@@ -800,7 +800,7 @@ fn exerciseWorldOom(gpa: std.mem.Allocator) !void {
     try world.tryAdd(second, Position{ .x = 2 });
     try world.tryAdd(second, Player{});
     _ = try world.tryGetOrAdd(first, Velocity{ .x = 3 });
-    try world.trySetIdentity(first, Player);
+    try world.trySetCurrent(first, Player);
     try world.tryAddResource(Clock{ .hour = 9 });
     try world.tryAddEvent(SoundPlay{ .id = 7 });
 
@@ -833,7 +833,7 @@ test "load cleans up partial world on allocation failure" {
     const entity = world.createEntity();
     world.add(entity, Position{ .x = 12, .y = 34 });
     world.add(entity, Player{});
-    world.setIdentity(entity, Player);
+    world.setCurrent(entity, Player);
     world.addResource(Clock{ .hour = 9 });
     world.addEvent(SoundPlay{ .id = 7 });
     world.destroyEntity(removed);
