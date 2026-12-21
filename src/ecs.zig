@@ -796,6 +796,7 @@ pub fn Query(All: anytype, None: anytype) type {
             blk: while (self.index < self.dense.len) {
                 const index = self.index;
                 const entity = self.dense[index];
+                std.debug.assert(self.sparse[self.first][entity] == index);
                 if (self.reversed) self.index -%= 1 else self.index += 1;
                 for (self.none) |sparse| {
                     if (hasEntity(sparse, entity)) continue :blk;
